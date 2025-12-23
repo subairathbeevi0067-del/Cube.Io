@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Cube.io - Snake Edition</title>
+    <style>
+        body, html { margin: 0; overflow: hidden; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; background: #000; color: white; }
+        canvas { display: block; }
+
+        /* UI Overlay */
+        #ui-layer {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            display: flex; justify-content: center; align-items: center;
+            background: rgba(0,0,0,0.7); z-index: 10;
+        }
+
+        .panel {
+            background: #222; padding: 30px; border-radius: 20px; text-align: center;
+            border: 2px solid #444; width: 320px; box-shadow: 0 0 30px rgba(0,0,0,1);
+        }
+
+        h1 { margin-top: 0; color: #00d4ff; letter-spacing: 5px; }
+        input { width: 80%; padding: 10px; margin-bottom: 20px; border-radius: 5px; border: none; }
+        
+        button {
+            width: 100%; padding: 12px; margin: 8px 0; border: none; border-radius: 8px;
+            cursor: pointer; font-weight: bold; text-transform: uppercase;
+            transition: all 0.2s;
+        }
+
+        .play-btn { background: #2ecc71; color: white; font-size: 1.2rem; }
+        .play-btn:hover { background: #27ae60; transform: scale(1.05); }
+
+        .shop-btn { background: #f1c40f; color: #333; }
+        .settings-btn { background: #95a5a6; color: white; }
+
+        .hidden { display: none; }
+
+        /* Skin Items */
+        .skin-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 15px 0; }
+        .skin-item { 
+            height: 60px; border-radius: 8px; cursor: pointer; border: 2px solid transparent;
+            display: flex; align-items: center; justify-content: center; font-size: 0.8rem;
+        }
+        .skin-item:hover { border-color: white; animation: pulse 1s infinite; }
+
+        @keyframes pulse {
+            0% { transform: scale(1); }
+            50% { transform: scale(1.05); }
+            100% { transform: scale(1); }
+        }
+
+        #score-board {
+            position: absolute; top: 20px; left: 20px; pointer-events: none;
+            font-size: 1.5rem; text-shadow: 2px 2px #000; z-index: 5;
+        }
+    </style>
+</head>
+<body>
+
+    <div id="score-board">Score: 0 | Best: 0</div>
+
+    <div id="ui-layer">
+        <div id="main-menu" class="panel">
+            <h1>CUBE.IO</h1>
+            <input type="text" id="nick" placeholder="Enter Name" maxlength="10">
+            <button class="play-btn" onclick="startGame()">PLAY</button>
+            <button class="shop-btn" onclick="showPanel('shop-panel')">Skins Marketplace</button>
+            <button class="settings-btn" onclick="showPanel('settings-panel')">Settings</button>
+        </div>
+
+        <div id="shop-panel" class="panel hidden">
+            <h2>MARKETPLACE</h2>
+            <div class="skin-grid">
+                <div class="skin-item" style="background: #3498db;" onclick="setSkin('#3498db')">Neon Blue</div>
+                <div class="skin-item" style="background: #e74c3c;" onclick="setSkin('#e74c3c')">Crimson</div>
+                <div class="skin-item" style="background: #9b59b6;" onclick="setSkin('#9b59b6')">Purple Rain</div>
+                <div class="skin-item" style="background: linear-gradient(45deg, #f1c40f, #e67e22);" onclick="setSkin('gold')">Legendary Gold</div>
+            </div>
+            <button onclick="showPanel('main-menu')">Back</button>
+        </div>
+
+        <div id="settings-panel" class="panel hidden">
+            <h2>SETTINGS</h2>
+            <button id="music-btn" onclick="toggleMusic()">Music: ON</button>
+            <button onclick="showPanel('main-menu')">Back</button>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const scoreBoard = document.getElementById('score-board');
+        
+        canvas.width = window.innerWidth;
+        canvas.height = window.innerHeight;
+
+        // --- Game Variables ---
+        let isPlaying = false;
+        let score = 0;
+        let highScore = localStorage.getItem('cubeHighScore') || 0;
+        let musicOn = true;
+        let currentSkin = '#3498db';
+
+        const player = {
+            body: [],
+            dir: { x: 0, y: 0 },
+            length: 15,
+            size: 12
+        };
+
+        let foods = [];
+        let enemies = []; // AI Bots
+
+        // --- UI Logic ---
+        function showPanel(id) {
+            document.querySelectorAll('.panel').forEach(p => p.classList.add('hidden'));
+            document.getElementById(id).classList.remove('hidden');
+        }
+
+        function setSkin(color) {
+            currentSkin = color;
+            showPanel('main-menu');
+        }
+
+        function toggleMusic() {
+            musicOn = !musicOn;
+            document.getElementById('music-btn').innerText = `Music: ${musicOn ? 'ON' : 'OFF'}`;
+        }
+
+        // --- Core Mechanics ---
+        function initGame() {
+            player.body = [{x: canvas.width/2, y: canvas.height/2}];
+            player.length = 15;
+            score = 0;
+            foods = [];
+            enemies = [];
+            
+            // Spawn initial food
+            for(let i=0; i<100; i++) spawnFood();
+            // Spawn 3 Bots
+            for(let i=0; i<3; i++) spawnEnemy();
+        }
+
+        function spawnFood(x, y, isSuper = false) {
+            const special = isSuper || Math.random() > 0.95;
+            foods.push({
+                x: x || Math.random() * canvas.width,
+                y: y || Math.random() * canvas.height,
+                size: special ? 8 : 4,
+                val: special ? 50 : 10,
+                color: special ? '#f1c40f' : `hsl(${Math.random()*360}, 70%, 60%)`,
+                special: special
+            });
+        }
+
+        function spawnEnemy() {
+            enemies.push({
+                body: [{x: Math.random()*canvas.width, y: Math.random()*canvas.height}],
+                dir: {x: 2, y: 0},
+                length: 20,
+                color: '#e74c3c'
+            });
+        }
+
+        window.addEventListener('mousemove', (e) => {
+            const angle = Math.atan2(e.clientY - player.body[0].y, e.clientX - player.body[0].x);
+            player.dir.x = Math.cos(angle) * 4;
+            player.dir.y = Math.sin(angle) * 4;
+        });
+
+        function startGame() {
+            isPlaying = true;
+            document.getElementById('ui-layer').style.display = 'none';
+            initGame();
+        }
+
+        function gameOver() {
+            isPlaying = false;
+            if(score > highScore) {
+                highScore = score;
+                localStorage.setItem('cubeHighScore', highScore);
+            }
+            document.getElementById('ui-layer').style.display = 'flex';
+            showPanel('main-menu');
+        }
+
+        // --- Game Loop ---
+        function loop() {
+            ctx.fillStyle = '#111';
+            ctx.fillRect(0, 0, canvas.width, canvas.height);
+
+            if(isPlaying) {
+                // 1. Update Player
+                let head = { x: player.body[0].x + player.dir.x, y: player.body[0].y + player.dir.y };
+                
+                // Screen Wrap
+                if(head.x > canvas.width) head.x = 0; if(head.x < 0) head.x = canvas.width;
+                if(head.y > canvas.height) head.y = 0; if(head.y < 0) head.y = canvas.height;
+
+                player.body.unshift(head);
+                if(player.body.length > player.length) player.body.pop();
+
+                // 2. Check Self-Collision (Death)
+                for(let i=10; i<player.body.length; i++) {
+                    if(Math.hypot(head.x - player.body[i].x, head.y - player.body[i].y) < player.size) {
+                        gameOver();
+                    }
+                }
+
+                // 3. Draw & Collect Food
+                foods.forEach((f, i) => {
+                    ctx.fillStyle = f.color;
+                    ctx.beginPath(); ctx.arc(f.x, f.y, f.size, 0, Math.PI*2); ctx.fill();
+
+                    if(Math.hypot(head.x - f.x, head.y - f.y) < player.size + f.size) {
+                        score += f.val;
+                        player.length += f.special ? 10 : 2;
+                        foods.splice(i, 1);
+                        spawnFood();
+                    }
+                });
+
+                // 4. Draw Player
+                player.body.forEach((seg, i) => {
+                    ctx.fillStyle = currentSkin === 'gold' ? `hsl(45, 100%, ${50 + Math.sin(Date.now()/200)*20}%)` : currentSkin;
+                    ctx.beginPath(); 
+                    ctx.arc(seg.x, seg.y, player.size - (i*0.05 < 5 ? i*0.05 : 5), 0, Math.PI*2); 
+                    ctx.fill();
+                });
+
+                // 5. Update & Draw Enemies (Bots)
+                enemies.forEach((bot, bIdx) => {
+                    let bHead = { x: bot.body[0].x + bot.dir.x, y: bot.body[0].y + bot.dir.y };
+                    
+                    // Simple Bot AI (Randomly turn)
+                    if(Math.random() > 0.98) {
+                        const ang = Math.random() * Math.PI * 2;
+                        bot.dir.x = Math.cos(ang) * 3;
+                        bot.dir.y = Math.sin(ang) * 3;
+                    }
+
+                    // Wrap bots
+                    if(bHead.x > canvas.width) bHead.x = 0; if(bHead.x < 0) bHead.x = canvas.width;
+                    if(bHead.y > canvas.height) bHead.y = 0; if(bHead.y < 0) bHead.y = canvas.height;
+
+                    bot.body.unshift(bHead);
+                    if(bot.body.length > bot.length) bot.body.pop();
+
+                    // Check if Player hits Bot (Death)
+                    bot.body.forEach(seg => {
+                        if(Math.hypot(head.x - seg.x, head.y - seg.y) < player.size + 5) gameOver();
+                    });
+
+                    // Draw Bot
+                    ctx.fillStyle = bot.color;
+                    bot.body.forEach(seg => {
+                        ctx.beginPath(); ctx.arc(seg.x, seg.y, 10, 0, Math.PI*2); ctx.fill();
+                    });
+                });
+
+                scoreBoard.innerText = `Score: ${score} | Best: ${highScore}`;
+            }
+
+            requestAnimationFrame(loop);
+        }
+
+        loop();
+    </script>
+</body>
+</html>
